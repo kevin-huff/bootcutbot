@@ -48,6 +48,8 @@ npm run build:board # Build React board → public/board-assets/
 - `tormentMeterService.js` — Donation/bits tracking toward configurable goals with tier escalation. Contributions decay by 90% every 60 minutes.
 - `routes.js` — Express routes serving EJS views. Public routes (board, timer, overlays) are unauthenticated; admin routes use HTTP basic auth.
 - `routes/anniversary.js` — Anniversary event routes (separate feature).
+- `routes/health.js` — `GET /health` for Railway's deploy health check: `SELECT 1` raced against a 3-second timeout, answering 200 `{ok:true}` or 503. Mounted before the static files and basic auth. Takes the query function as an argument, so its tests need no database.
+- `lib/shutdown.js` — One bounded shutdown for SIGINT and SIGTERM. Runs index.js's cleanup steps in order (EventSub, Streamlabs, torment meter, HTTP and Socket.IO, then the pool), logs a failed step by name, ignores a repeat signal, and forces the exit after 8 seconds.
 - `constants.js` — Shared mutable `state` object (queue_open, current_turn, etc.).
 - `utils.js` — Shared helpers (splot states, board spot IDs, bot say functions).
 - `auth.js` — Twitch OAuth glue for two flows, each with a `state` check. The broadcaster flow (`/auth/twitch`) stores the EventSub tokens; the one-time bot flow (`/auth/twitch/bot`, user:bot and user:write:chat) stores nothing. The callback refuses any account that is not the expected one. Redirect URI comes from `TWITCH_REDIRECT_URI`.
@@ -62,6 +64,13 @@ npm run build:board # Build React board → public/board-assets/
 ## Environment
 
 Requires a `.env` file with `DATABASE_URL` (Postgres), Twitch credentials (bot account login, `TWITCH_BOT_ID`, EventSub client ID/secret, channel ID, `TWITCH_REDIRECT_URI`), Streamlabs socket token, web basic auth credentials, and optionally R2/S3 keys for asset storage. See README for R2 setup.
+
+## Commits and deploys
+
+- Claude may commit and push in this repo (Kevin's standing permission, 2026-11-27). For this repo it replaces the global rule that Kevin makes his own commits.
+- A push is a deploy: Railway builds `main` as production (leantube.org) and `staging` as the staging app. Merge into `staging` and push first, check that deploy and `/health`, then push `main`, and only when no show is live.
+- `staging` also carries the downsync script (`scripts/downsyncProd.js`) that `main` does not, so bring changes across by merging `main` into `staging`.
+- Commit only the change's own files. Never commit `.env`, `bootcut.env.b64`, or the untracked notes and probe scripts in the repo root.
 
 ## Key Patterns
 

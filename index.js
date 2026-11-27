@@ -22,6 +22,9 @@ import {
 import { initializeEventSub } from './eventSub.js';
 import { initializeBotCommands } from './botCommands.js';
 import { installSocketAuth } from './lib/socketAuth.js';
+import { pool, query } from './lib/db.js';
+import { createHealthRouter } from './routes/health.js';
+import { createShutdown, closeSocketServer } from './lib/shutdown.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -109,6 +112,7 @@ function resolveBuildVersion() {
 app.locals.BUILD_VERSION = resolveBuildVersion();
 console.log(`Build version: ${app.locals.BUILD_VERSION}`);
 
+app.use(createHealthRouter({ query }));
 app.use(express.static(path.join(__dirname, "public"), { maxAge: "1d" }));
 app.set("view engine", "ejs");
 
@@ -175,14 +179,20 @@ server.listen(port, () => {
 });
 
 // Handle process termination
-process.on('SIGINT', async () => {
-  console.log('Shutting down...');
-  if (eventSubClient) {
-    await eventSubClient.stop();
-  }
-  if (streamlabsSocket) {
-    streamlabsSocket.disconnect();
-  }
-  await shutdownTormentMeter();
-  process.exit(0);
+const shutdown = createShutdown({
+  steps: [
+    {
+      name: 'eventsub',
+      run: async () => {
+        const listener = app.get('eventSubClient') ?? eventSubClient;
+        if (typeof listener?.stop === 'function') await listener.stop();
+      },
+    },
+    { name: 'streamlabs', run: () => { if (streamlabsSocket) streamlabsSocket.disconnect(); } },
+    { name: 'torment-meter', run: () => shutdownTormentMeter() },
+    { name: 'http', run: () => closeSocketServer(io) },
+    { name: 'db-pool', run: () => pool.end() },
+  ],
 });
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
